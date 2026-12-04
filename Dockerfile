@@ -1,4 +1,4 @@
-ARG DOCMOSIS_IMAGE=hmctsprod.azurecr.io/docmosis/docmosis-unified:latest@sha256:8f4ff62abec8b16e8092ffbdebe2ab8ef0ff0867f816f92b8d020395575cb53d
+ARG DOCMOSIS_IMAGE=hmctsprod.azurecr.io/docmosis/docmosis-unified:latest@sha256:7cddc6573035ffdadd624cd7134741dceef61669fa4d0f3d426b447e02c72519
 
 FROM ${DOCMOSIS_IMAGE} AS docmosis
 
