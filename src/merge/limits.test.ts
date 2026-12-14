@@ -66,6 +66,19 @@ describe("zip limits", () => {
     expect(msg).toMatch(/word\/media\/a\.bin is larger than/);
   });
 
+  it("refuses declared sizes that together pass the archive limit without inflating", async () => {
+    const files: Record<string, Uint8Array> = {};
+    for (let i = 0; i < 5; i++) {
+      files[`word/media/f${i}.bin`] = new Uint8Array(1000);
+    }
+    let lie = withEntries(base, files);
+    for (let i = 0; i < 5; i++) {
+      lie = lieAboutSize(lie, `word/media/f${i}.bin`, 60 * 1024 * 1024);
+    }
+    const [msg] = await details(mergeDocx(lie, {}, strict));
+    expect(msg).toMatch(/the archive is larger than/);
+  });
+
   it("never inflates past the declared size, so an understated size cannot hide a bomb", async () => {
     const lie = lieAboutSize(withEntries(base, { "word/media/a.bin": new Uint8Array(5_000_000) }), "word/media/a.bin", 10);
     const merged = await mergeDocx(lie, {}, strict);

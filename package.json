@@ -26,21 +26,21 @@
     "test:crossbrowser": "echo 'No UI, no cross-browser tests' && exit 0"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.11",
     "@types/busboy": "^1.5.5",
-    "@types/node": "24.19.2",
-    "@vitest/coverage-v8": "5.1.0",
+    "@types/node": "26.6.12",
+    "@vitest/coverage-v8": "5.1.2",
     "typescript": "7.0.2",
-    "vite": "8.3.8",
-    "vitest": "5.1.0"
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
   },
   "dependencies": {
-    "applicationinsights": "3.17.0",
+    "applicationinsights": "3.17.1",
     "busboy": "1",
-    "fflate": "^0.8.3"
+    "fflate": "^0.8.4"
   },
   "resolutions": {
-    "@types/node": "24.19.2",
-    "@opentelemetry/instrumentation-http": "0.222.0"
+    "@types/node": "26.6.12",
+    "@opentelemetry/instrumentation-http": "0.302.0"
   }
 }

@@ -6,7 +6,7 @@ It is not Docmosis. A template that renders here has not been shown to work in D
 
 ## Run
 
-Requires Node 24 and Yarn 4.
+Requires Node 26 (or 24) and Yarn 4. Node 26 ships no corepack, so install Yarn yourself, for example `npm install -g corepack && corepack enable`.
 
 ```
 yarn install
