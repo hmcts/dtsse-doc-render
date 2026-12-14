@@ -8,8 +8,10 @@ info:
     It implements the Docmosis Tornado REST operations that services use (`render` and `convert`), under both the
     `/rs` and the `/api` prefix, so an existing Docmosis client only changes its base URL.
 
-    Templates are always sent with the request, either inline (`templateBase64`, `templateFile`) or as `includes`.
-    Naming a stored template is not supported, and nothing is stored between requests. There is no authentication:
+    Templates are sent with the request, either inline (`templateBase64`, `templateFile`) or as `includes`. When the
+    service runs with `TEMPLATES_DIR`, a request may instead name a template in that directory with `templateName`,
+    and `ref:` tags fall back to the directory for includes the request did not send. Nothing is stored between
+    requests. There is no authentication:
     an `accessKey` is accepted and ignored.
 
     Errors use the Docmosis shape: `{"succeeded": false, "shortMsg": "...", "longMsg": "..."}`.
@@ -420,7 +422,10 @@ components:
           description: The .docx template, base64 encoded. A `data:` URL prefix, whitespace and the URL-safe alphabet are accepted.
         templateName:
           type: string
-          description: Used only to name the template in error messages.
+          description: |
+            The file name of a template in the service's `TEMPLATES_DIR`, used when no inline template is sent. An unknown
+            name, or one that is not a bare file name, returns 400 `Template Not found [name]`; a file that exists but cannot be read returns 500. Without `TEMPLATES_DIR`, and
+            when an inline template is sent, it only names the template in error messages.
         includes:
           type: object
           description: Templates that `ref:` and `refLookup:` tags may name, from the name the tag uses to the .docx, base64 encoded. At most 100.

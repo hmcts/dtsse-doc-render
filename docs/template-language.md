@@ -84,7 +84,7 @@ Not supported: the locale and currency parameters of `number` (an error that say
 
 ## Including another template
 
-`<<ref:Name.docx>>` merges the template `Name.docx` in at that point; `<<refLookup:field>>` reads the name from a field of the data (any path: `items[0].name`, `$root.x`, `$parent.x`, `$this`, a `$var`) and includes that template. There is no template store, so the request carries every template a tag may name (see "Send included templates with the request" in the README). Behaviour verified against Docmosis:
+`<<ref:Name.docx>>` merges the template `Name.docx` in at that point; `<<refLookup:field>>` reads the name from a field of the data (any path: `items[0].name`, `$root.x`, `$parent.x`, `$this`, a `$var`) and includes that template. The request carries the templates a tag may name, and when the service runs with `TEMPLATES_DIR` a name the request did not send is read from that directory (see "Send included templates with the request" and "Render by name from a template directory" in the README). Behaviour verified against Docmosis:
 
 - The name is a literal. `ref:{expr}` is a template called `{expr}`, and `ref:$this` is a template called `$this`. Keywords are case sensitive. A space after the colon, or nothing after it, is an error; a space after the name is not. `ref:`/`refLookup:` take no `op:`.
 - The include is merged with the data scope the tag is in: inside a repeat it reads the item, and a variable set in the include (`<<$v=…>>`) is visible after it and the reverse. It is read as a template of its own: a block cannot open in one and close in the other, and a fault in the include (an unclosed block) is reported against it.

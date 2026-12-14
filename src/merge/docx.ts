@@ -1,8 +1,9 @@
 import { strFromU8, strToU8, type Zippable, zipSync } from "fflate";
+import { TemplateReadError } from "../templates.ts";
 import { LimitError } from "./errors.ts";
 import { Scope } from "./expr.ts";
 import { ImageMerger } from "./images.ts";
-import { IncludeHost } from "./include.ts";
+import { IncludeHost, type IncludeResolver } from "./include.ts";
 import { type Limits, resolveLimits } from "./limits.ts";
 import { renderPart } from "./render.ts";
 import { dropSvgAlternatives } from "./svg.ts";
@@ -24,13 +25,17 @@ export interface RenderOptions {
   limits?: Partial<Limits>;
   /** Templates a `ref:` or `refLookup:` may name, by name. */
   includes?: Record<string, Buffer>;
+  /** Finds a template that a tag names and `includes` does not hold. */
+  resolveInclude?: IncludeResolver;
+  /** The name of the template being merged, when it is one a `ref:` tag could also name: a tag that names it is circular. */
+  templateName?: string;
 }
 
 export function renderDocx(template: Buffer, data: unknown, options: RenderOptions): RenderResult {
   const limits = resolveLimits(options.limits);
   const tally: ArchiveTally = { entries: 0, total: 0 };
   const entries = unzipWithin(template, limits, tally);
-  const host = new IncludeHost(entries, options.includes ?? {}, limits, tally);
+  const host = new IncludeHost(entries, options.includes ?? {}, limits, tally, options.resolveInclude, options.templateName);
   const images = new ImageMerger(entries, (path) => host.read(path));
   const names = Object.keys(entries);
   if (!names.includes("word/document.xml")) {
@@ -47,7 +52,7 @@ export function renderDocx(template: Buffer, data: unknown, options: RenderOptio
       rendered.set(name, strToU8(renderPart(strFromU8(entries[name]!), name, scope, options.devMode, messages, counter, budget, host, images)));
     }
   } catch (e) {
-    if (e instanceof LimitError) {
+    if (e instanceof LimitError || e instanceof TemplateReadError) {
       throw e;
     }
     throw new DocxFormatError(`${e instanceof Error ? e.message : String(e)}`);

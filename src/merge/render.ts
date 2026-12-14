@@ -1,3 +1,4 @@
+import { TemplateReadError } from "../templates.ts";
 import { ExpressionError, LimitError } from "./errors.ts";
 import { evaluate, formatValue, type Instruction, repeatItems, type Scope, truthy } from "./expr.ts";
 import { dropFirstPageStyles, removedFirsts } from "./headers.ts";
@@ -376,8 +377,8 @@ function includeNodes(ins: Extract<Instruction, { kind: "ref" | "refLookup" }>, 
   if (!ctx.host?.has(name)) {
     throw new RefFailure(`Template Not found [${name}]${lookup}`);
   }
-  if (ctx.refStack.includes(name)) {
-    throw new RefFailure(`Template Circular Reference: template [${ctx.refStack.at(-1) ?? ctx.part}] is calling [${name}]`);
+  if (ctx.refStack.includes(name) || (name === ctx.host.root && !ctx.host.sends(name))) {
+    throw new RefFailure(`Template Circular Reference: template [${ctx.refStack.at(-1) ?? ctx.host.root ?? ctx.part}] is calling [${name}]`);
   }
   if (ctx.refStack.length >= MAX_INCLUDE_DEPTH) {
     throw new RefFailure(`Template [${name}] is included more than ${MAX_INCLUDE_DEPTH} levels deep`);
@@ -596,7 +597,7 @@ function renderFragment(
         carry = false;
       }
     } catch (e) {
-      if (e instanceof LimitError) {
+      if (e instanceof LimitError || e instanceof TemplateReadError) {
         throw e;
       }
       if (e instanceof RefFailure) {

@@ -198,6 +198,9 @@ const hash8 = (text: string): string => {
   return h.toString(16).toUpperCase().padStart(8, "0");
 };
 
+/** Finds an include that the request did not send, by the name a `ref:` tag uses; undefined when there is none. */
+export type IncludeResolver = (name: string) => Buffer | undefined;
+
 /**
  * Brings the content of an included template into the one being merged: its relationships (images, hyperlinks), styles
  * and numbering are copied across under new ids, so the included paragraphs keep their look. Headers, footers and
@@ -206,6 +209,7 @@ const hash8 = (text: string): string => {
  */
 export class IncludeHost {
   private readonly docs = new Map<string, IncludeDoc>();
+  private readonly resolved = new Map<string, Buffer | undefined>();
   private readonly prepared = new Map<string, { xml: string; used: string[] }>();
   private readonly partRels = new Map<string, { xml: string; ids: Set<string> }>();
   private readonly changed = new Map<string, Uint8Array>();
@@ -223,14 +227,35 @@ export class IncludeHost {
     private readonly main: Record<string, Uint8Array>,
     private readonly includes: Record<string, Buffer>,
     private readonly limits: Limits,
-    private readonly tally: ArchiveTally
+    private readonly tally: ArchiveTally,
+    private readonly resolve?: IncludeResolver,
+    readonly root?: string
   ) {
     this.contentTypes = this.text("[Content_Types].xml") ?? "";
     this.originalContentTypes = this.contentTypes;
   }
 
-  has(name: string): boolean {
+  /** Whether the request sent this include, as opposed to the resolver finding it. */
+  sends(name: string): boolean {
     return Object.hasOwn(this.includes, name);
+  }
+
+  has(name: string): boolean {
+    return this.bytes(name) !== undefined;
+  }
+
+  /** An include sent with the request, else the one the resolver finds; each name is resolved once per merge. */
+  private bytes(name: string): Buffer | undefined {
+    if (Object.hasOwn(this.includes, name)) {
+      return this.includes[name];
+    }
+    if (!this.resolve) {
+      return undefined;
+    }
+    if (!this.resolved.has(name)) {
+      this.resolved.set(name, this.resolve(name));
+    }
+    return this.resolved.get(name);
   }
 
   /** A file as it stands now, with any change this host has made. */
@@ -253,7 +278,7 @@ export class IncludeHost {
     if (!doc) {
       let entries: Record<string, Uint8Array>;
       try {
-        entries = unzipWithin(this.includes[name]!, this.limits, this.tally);
+        entries = unzipWithin(this.bytes(name)!, this.limits, this.tally);
       } catch (e) {
         if (e instanceof DocxFormatError) {
           throw new IncludeError(`${name} is not a readable .docx: ${e.message}`);
