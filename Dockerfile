@@ -1,7 +1,9 @@
-ARG DOCMOSIS_IMAGE=hmctsprod.azurecr.io/docmosis/docmosis-unified:latest@sha256:8f4ff62abec8b16e8092ffbdebe2ab8ef0ff0867f816f92b8d020395575cb53d
+ARG DOCMOSIS_IMAGE=hmctsprod.azurecr.io/docmosis/docmosis-unified:latest@sha256:7cddc6573035ffdadd624cd7134741dceef61669fa4d0f3d426b447e02c72519
 
 FROM ${DOCMOSIS_IMAGE} AS docmosis
 
+# The yarn stages stay on Node 24: base/node:26 ships no corepack, yarn or npm. The dependencies are plain JavaScript,
+# so what they install runs unchanged on the Node 26 runtime stage.
 FROM hmctsprod.azurecr.io/base/node:24-alpine AS base
 
 USER root
@@ -41,7 +43,7 @@ COPY docker/fonts /docker-fonts
 COPY --from=docmosis /usr/share/fonts/truetype/openoffice/BKANT.TTF /out/usr/share/fonts/truetype/openoffice/BKANT.TTF
 RUN /docker-fonts/install-fonts.sh /out
 
-FROM base AS runtime
+FROM hmctsprod.azurecr.io/base/node:26-alpine AS runtime
 
 # Writer, Calc and Impress are installed because uploads to /rs/convert include xlsx and pptx. Alpine's libreoffice-common drags in Qt6, GTK, GStreamer, Mesa/LLVM and Python for GUI, media and scripting
 # features that a headless conversion never loads, so those packages' files are removed in the same
