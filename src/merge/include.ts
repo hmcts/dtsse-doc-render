@@ -228,7 +228,8 @@ export class IncludeHost {
     private readonly includes: Record<string, Buffer>,
     private readonly limits: Limits,
     private readonly tally: ArchiveTally,
-    private readonly resolve?: IncludeResolver
+    private readonly resolve?: IncludeResolver,
+    readonly root?: string
   ) {
     this.contentTypes = this.text("[Content_Types].xml") ?? "";
     this.originalContentTypes = this.contentTypes;

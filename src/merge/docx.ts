@@ -26,13 +26,15 @@ export interface RenderOptions {
   includes?: Record<string, Buffer>;
   /** Finds a template that a tag names and `includes` does not hold. */
   resolveInclude?: IncludeResolver;
+  /** The name of the template being merged, when it is one a `ref:` tag could also name: a tag that names it is circular. */
+  templateName?: string;
 }
 
 export function renderDocx(template: Buffer, data: unknown, options: RenderOptions): RenderResult {
   const limits = resolveLimits(options.limits);
   const tally: ArchiveTally = { entries: 0, total: 0 };
   const entries = unzipWithin(template, limits, tally);
-  const host = new IncludeHost(entries, options.includes ?? {}, limits, tally, options.resolveInclude);
+  const host = new IncludeHost(entries, options.includes ?? {}, limits, tally, options.resolveInclude, options.templateName);
   const images = new ImageMerger(entries, (path) => host.read(path));
   const names = Object.keys(entries);
   if (!names.includes("word/document.xml")) {

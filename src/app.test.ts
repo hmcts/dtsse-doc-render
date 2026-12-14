@@ -756,11 +756,35 @@ describe("render by name from a template directory", () => {
     expect(templates.read).toHaveBeenCalledWith(name);
   });
 
-  it("still asks for a name when the store is set but the request names nothing", async () => {
+  it.each([{}, { templateName: "" }])("says the request has neither a template nor a name when the store is set, for %j", async (body) => {
     const { base } = await withStore();
-    const response = await json(base, "/rs/render", { outputName: "out.docx" });
+    const response = await json(base, "/rs/render", { outputName: "out.docx", ...body });
     expect(response.status).toBe(400);
-    expect((await read(response)).shortMsg).toContain("templateBase64 or templateFile");
+    const { shortMsg } = await read(response);
+    expect(shortMsg).toContain("neither an inline template");
+    expect(shortMsg).not.toContain("unless TEMPLATES_DIR");
+  });
+
+  it("returns 500 naming the template and the code when the store cannot read it", async () => {
+    const failing = {
+      read: vi.fn(() => {
+        throw new Error("Template [CV.docx] could not be read: EACCES");
+      })
+    };
+    const { base, deps } = await start({ templates: failing });
+    const response = await json(base, "/rs/render", { templateName: "CV.docx", outputName: "out.docx" });
+    expect(response.status).toBe(500);
+    expect(await read(response)).toMatchObject({ shortMsg: "Internal error", longMsg: "Template [CV.docx] could not be read: EACCES" });
+    expect(deps.merge).not.toHaveBeenCalled();
+  });
+
+  it("gives the merge the name of a template it loaded from the store, and none for an inline one", async () => {
+    const { base, deps } = await withStore();
+    await json(base, "/rs/render", { templateName: "CV-PCS-CLM-ENG-Claim-Pack.docx", outputName: "out.docx" });
+    expect((mergedWith(deps)[2] as { templateName?: string }).templateName).toBe("CV-PCS-CLM-ENG-Claim-Pack.docx");
+    const inline = await start({ templates });
+    await json(inline.base, "/rs/render", { templateName: "X.docx", templateBase64: T, outputName: "out.docx" });
+    expect((mergedWith(inline.deps)[2] as { templateName?: string }).templateName).toBeUndefined();
   });
 
   it("refuses render-by-name without a store, naming TEMPLATES_DIR", async () => {

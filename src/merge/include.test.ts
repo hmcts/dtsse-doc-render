@@ -20,9 +20,9 @@ const texts = async (body: string, includes: Record<string, Buffer>, data: unkno
   paragraphs(await merge(body, includes, data, options))
     .map((line) => line.trim())
     .filter(Boolean);
-const failure = async (body: string, includes: Record<string, Buffer>, data: unknown = {}): Promise<string> => {
+const failure = async (body: string, includes: Record<string, Buffer>, data: unknown = {}, options: Partial<MergeOptions> = {}): Promise<string> => {
   try {
-    await merge(body, includes, data);
+    await merge(body, includes, data, options);
   } catch (e) {
     return [(e as MergeError).message, ...(e as MergeError).details].join("\n");
   }
@@ -633,6 +633,33 @@ describe("an include the request did not send is found by the resolver", () => {
   });
 
   it("reports a name the resolver does not know as not found", async () => {
-    expect(await failure(REF("missing.docx"), {}, {})).toContain("Template Not found [missing.docx]");
+    expect(await failure(REF("missing.docx"), {}, {}, { resolveInclude: () => undefined })).toContain("Template Not found [missing.docx]");
+  });
+
+  it("never asks the resolver for a name the request sent", async () => {
+    const asked: string[] = [];
+    const resolver = (name: string) => {
+      asked.push(name);
+      return resolveInclude(name);
+    };
+    expect(await texts(REF(), incl(makeDocx(para("Sent"))), {}, { resolveInclude: resolver })).toEqual(["Sent"]);
+    expect(asked).toEqual([]);
+  });
+
+  it("refuses a template that includes itself before merging it once", async () => {
+    const a = makeDocx(para("a") + para("<<ref:A.docx>>"));
+    const message = await failure(REF("A.docx"), {}, {}, { resolveInclude: (name) => (name === "A.docx" ? a : undefined), templateName: "A.docx" });
+    expect(message).toContain("Template Circular Reference: template [A.docx] is calling [A.docx]");
+  });
+
+  it("refuses an include that calls back the template being merged, naming the include as the caller", async () => {
+    const stock = { "A.docx": makeDocx(para("<<ref:B.docx>>")), "B.docx": makeDocx(para("b") + para("<<ref:A.docx>>")) };
+    const resolver = (name: string) => stock[name as keyof typeof stock];
+    const message = await failure(para("<<ref:B.docx>>"), {}, {}, { resolveInclude: resolver, templateName: "A.docx" });
+    expect(message).toContain("Template Circular Reference: template [B.docx] is calling [A.docx]");
+  });
+
+  it("does not treat a name as circular when no template name was given", async () => {
+    expect(await texts(REF("stored.docx"), {}, {}, { resolveInclude })).toEqual(["From the store"]);
   });
 });

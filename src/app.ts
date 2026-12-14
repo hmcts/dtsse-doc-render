@@ -240,6 +240,7 @@ const decodeBase64 = (value: string, label: string): Buffer => {
 
 const MISSING_TEMPLATE =
   "Templates must be sent inline (templateBase64 or templateFile); render-by-name is not supported by dtsse-doc-render unless TEMPLATES_DIR is set";
+const MISSING_TEMPLATE_OR_NAME = "The request has neither an inline template (templateBase64 or templateFile) nor a templateName";
 
 const hasInlineTemplate = ({ params, files }: ParsedRequest): boolean =>
   Boolean(files.templateFile) || (params.templateBase64 !== undefined && params.templateBase64 !== "");
@@ -254,15 +255,23 @@ const zipOf = (content: Buffer, name: string): Buffer => {
 const requestedName = ({ params }: ParsedRequest): string | undefined =>
   typeof params.templateName === "string" && params.templateName !== "" ? params.templateName : undefined;
 
-const templateOf = (parsed: ParsedRequest, store: TemplateStore | undefined): Buffer => {
+/** The template to merge, and its name when it came from the store. An inline template wins over a name. */
+const templateOf = (parsed: ParsedRequest, store: TemplateStore | undefined): { content: Buffer; storedName?: string } => {
   const { params, files } = parsed;
-  const name = requestedName(parsed) ?? "the inline template";
+  const requested = requestedName(parsed);
+  const name = requested ?? "the inline template";
   if (!hasInlineTemplate(parsed)) {
-    const stored = store?.read(name);
-    if (!stored) {
-      throw new HttpError(400, `Template Not found [${name}]`, `Template Not found [${name}]. It is not in the template directory.`);
+    if (!store) {
+      throw new HttpError(400, MISSING_TEMPLATE, `${MISSING_TEMPLATE}. The request had no templateBase64 or templateFile.`);
     }
-    return zipOf(stored, name);
+    if (requested === undefined) {
+      throw new HttpError(400, MISSING_TEMPLATE_OR_NAME, `${MISSING_TEMPLATE_OR_NAME}.`);
+    }
+    const stored = store.read(requested);
+    if (!stored) {
+      throw new HttpError(400, `Template Not found [${requested}]`, `Template Not found [${requested}]. It is not in the template directory.`);
+    }
+    return { content: zipOf(stored, requested), storedName: requested };
   }
   let content: Buffer;
   if (files.templateFile) {
@@ -276,7 +285,7 @@ const templateOf = (parsed: ParsedRequest, store: TemplateStore | undefined): Bu
   if (!content.subarray(0, ZIP_MAGIC.length).equals(ZIP_MAGIC)) {
     throw new HttpError(400, "Invalid template", `${name} is not a .docx: the template bytes are not a zip archive`);
   }
-  return content;
+  return { content };
 };
 
 const MAX_INCLUDES = 100;
@@ -355,15 +364,13 @@ export const createHandler = (deps: Dependencies) => {
     if (CONVERTED_FORMATS.includes(output.format) && !convertTo) {
       throw new HttpError(400, "Unsupported outputFormat", `${output.format} output is not supported by dtsse-doc-render; use pdf or docx`);
     }
-    if (!hasInlineTemplate(parsed) && !(templates && requestedName(parsed))) {
-      throw new HttpError(400, MISSING_TEMPLATE, `${MISSING_TEMPLATE}. The request had no templateBase64 or templateFile.`);
-    }
-    const template = templateOf(parsed, templates);
+    const { content: template, storedName } = templateOf(parsed, templates);
     const data = dataOf(parsed);
     const started = performance.now();
     const docx = await merge(template, data, {
       devMode: isTrue(parsed.params.devMode),
       includes: includesOf(parsed),
+      templateName: storedName,
       resolveInclude: templates && ((name) => templates.read(name))
     });
     let bytes: Buffer;

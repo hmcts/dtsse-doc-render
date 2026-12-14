@@ -424,7 +424,7 @@ components:
           type: string
           description: |
             The file name of a template in the service's `TEMPLATES_DIR`, used when no inline template is sent. An unknown
-            name, or one that is not a bare file name, returns 400 `Template Not found [name]`. Without `TEMPLATES_DIR`, and
+            name, or one that is not a bare file name, returns 400 `Template Not found [name]`; a file that exists but cannot be read returns 500. Without `TEMPLATES_DIR`, and
             when an inline template is sent, it only names the template in error messages.
         includes:
           type: object

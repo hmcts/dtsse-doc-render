@@ -12,6 +12,15 @@ const telemetry = await startTelemetry(process.env.APPLICATIONINSIGHTS_CONNECTIO
 
 const port = Number(process.env.PORT ?? 8080);
 
+const openTemplates = (directory: string) => {
+  try {
+    return directoryTemplateStore(directory);
+  } catch (error) {
+    console.error(`TEMPLATES_DIR ${directory} is not usable: ${(error as Error).message}`);
+    process.exit(1);
+  }
+};
+
 const templatesDir = process.env.TEMPLATES_DIR;
 
 const handler = createHandler({
@@ -20,7 +29,7 @@ const handler = createHandler({
   convertTo: (document, sourceExtension, targetFormat) => convertTo(document, sourceExtension, targetFormat as ConvertTarget),
   ready: converterReady,
   openapi: readFileSync(new URL("../openapi.yaml", import.meta.url), "utf8"),
-  templates: templatesDir ? directoryTemplateStore(templatesDir) : undefined,
+  templates: templatesDir ? openTemplates(templatesDir) : undefined,
   telemetry
 });
 

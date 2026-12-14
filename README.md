@@ -91,13 +91,16 @@ curl -s localhost:8080/rs/render -F templateName=CV-PCS-CLM-ENG-Claim-Pack.docx 
 - A template sent inline (`templateBase64`, `templateFile`) wins over the name, which is then used only in messages.
 - `ref:` and `refLookup:` find an include in the directory when the request did not send it. An include sent with the request wins over a file of the same name.
 - Files are read on every request, so adding or replacing a template takes effect at once. Templates and includes from the directory count against the same zip size limits as those sent with the request.
+- A request with neither an inline template nor a `templateName` returns 400.
+- A template that calls itself fails as Docmosis does, `Template Circular Reference: template [A.docx] is calling [A.docx]`, before it is merged once.
+- If `TEMPLATES_DIR` is missing, is not a directory or cannot be read, the service logs the path and exits at startup. A file that exists but cannot be read (a permission or I/O error) returns 500 naming the template and the error code; only a file that is not there is `Template Not found`.
 - Without `TEMPLATES_DIR`, render-by-name returns 400.
 
 ## Configuration
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `TEMPLATES_DIR` | unset | Directory of `.docx` templates that render requests may name by `templateName`, and that `ref:` falls back to. Unset: render-by-name is refused |
+| `TEMPLATES_DIR` | unset | Directory of `.docx` templates that render requests may name by `templateName`, and that `ref:` falls back to. Unset: render-by-name is refused. A directory that is missing, not a directory or unreadable stops the service at startup |
 | `SOFFICE_BIN` | `soffice` | LibreOffice binary |
 | `SOFFICE_PROFILE_DIR` | `<tmpdir>/lo-profile` | Parent of the per-conversion profile directories |
 | `SOFFICE_POOL_SIZE` | 2 | Concurrent conversions |
