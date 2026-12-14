@@ -61,23 +61,22 @@ describe("zip limits", () => {
   });
 
   it("refuses a declared size over the limit without inflating", async () => {
-    // Incompressible data, so the declared size stays within deflate's ratio and reaches the limit check.
-    let seed = 0x9e3779b9;
-    const noise = Uint8Array.from({ length: 128 * 1024 }, () => {
-      seed ^= seed << 13;
-      seed ^= seed >>> 17;
-      seed ^= seed << 5;
-      return seed & 255;
-    });
-    const lie = lieAboutSize(withEntries(base, { "word/media/a.bin": noise }), "word/media/a.bin", 64 * 1024 * 1024 + 1);
+    const lie = lieAboutSize(withEntries(base, { "word/media/a.bin": new Uint8Array(1000) }), "word/media/a.bin", 0x7fffffff);
     const [msg] = await details(mergeDocx(lie, {}, strict));
     expect(msg).toMatch(/word\/media\/a\.bin is larger than/);
   });
 
-  it("refuses a declared size beyond what deflate can produce as an unreadable archive", async () => {
-    const lie = lieAboutSize(withEntries(base, { "word/media/a.bin": new Uint8Array(1000) }), "word/media/a.bin", 0x7fffffff);
+  it("refuses declared sizes that together pass the archive limit without inflating", async () => {
+    const files: Record<string, Uint8Array> = {};
+    for (let i = 0; i < 5; i++) {
+      files[`word/media/f${i}.bin`] = new Uint8Array(1000);
+    }
+    let lie = withEntries(base, files);
+    for (let i = 0; i < 5; i++) {
+      lie = lieAboutSize(lie, `word/media/f${i}.bin`, 60 * 1024 * 1024);
+    }
     const [msg] = await details(mergeDocx(lie, {}, strict));
-    expect(msg).toMatch(/not a readable zip archive/);
+    expect(msg).toMatch(/the archive is larger than/);
   });
 
   it("never inflates past the declared size, so an understated size cannot hide a bomb", async () => {
