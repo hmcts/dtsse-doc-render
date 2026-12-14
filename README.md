@@ -26,11 +26,11 @@ Every `/rs/*` endpoint is also served under `/api/*`. A path answers only the me
 | `GET /health/readiness` | 200 `{"status":"UP"}`, or 503 `{"status":"DOWN"}` when LibreOffice is unavailable |
 | `GET /rs/status` | `{"ready":<LibreOffice available>,...}` |
 | `GET /rs/ping` | 200 |
-| `POST /rs/render` | JSON, form or multipart `{templateBase64 or templateFile, includes?, outputName, outputFormat?, devMode?, data}`; returns the PDF or docx. `accessKey` is accepted and ignored |
+| `POST /rs/render` | JSON, form or multipart `{templateBase64 or templateFile or templateName, includes?, outputName, outputFormat?, devMode?, data}`; returns the PDF or docx. `templateName` alone is served from `TEMPLATES_DIR` when that is set. `accessKey` is accepted and ignored |
 | `POST /rs/convert` | multipart `file`, `outputName`; returns a PDF |
 | `/api/getTemplateStructure`, `/api/getSampleData` | 501 |
 
-There is no access key and no template store. A render request with only `templateName` returns 400.
+There is no access key. Without `TEMPLATES_DIR` there is no template store, and a render request with only `templateName` returns 400; with it, the template is read from that directory (see "Render by name from a template directory").
 
 Output formats are `pdf` and `docx`. Docmosis also produces `doc`, `odt`, `html` and `txt`; a request for any of them here returns 400. When `outputFormat` differs from the `outputName` extension, the extension is appended to the download name, as Docmosis does. An `outputName` with no known extension and no `outputFormat` returns 400. When the conversion queue is full the service answers 503 with `Retry-After: 5`.
 
@@ -68,7 +68,7 @@ A template that calls `<<ref:Other.docx>>` or `<<refLookup:field>>` merges anoth
 
 - JSON, or a form field: `includes` is an object of template name to base64 `.docx` (in a form field, the object as a JSON string).
 - Multipart: any number of file parts named `include`; each is named by its filename.
-- Both can be used in one request. At most 100 includes, each a zip. A name the tag asks for that was not sent fails as Docmosis's missing template does: `Template Not found [name]`, in devMode written into the document in place of the tag. Includes count against the same zip size limits as the template.
+- Both can be used in one request. At most 100 includes, each a zip. A name the tag asks for that was not sent is looked for in `TEMPLATES_DIR` when that is set; otherwise, or when it is not there, it fails as Docmosis's missing template does: `Template Not found [name]`, in devMode written into the document in place of the tag. Includes count against the same zip size limits as the template.
 
 ```sh
 curl -s localhost:8080/api/render -F templateFile=@Letter.docx -F include=@Letter-Header.docx -F include=@Appeal-Heading.docx \
@@ -77,10 +77,27 @@ curl -s localhost:8080/api/render -F templateFile=@Letter.docx -F include=@Lette
 
 `docs/template-language.md` says what an include keeps of the template it comes from, and what it cannot carry.
 
+### Render by name from a template directory
+
+Set `TEMPLATES_DIR` to a directory of `.docx` files and a render request that names a template without sending one reads it from there, as a Docmosis Tornado instance serves the templates in its template directory. A client that only ever renders by name, such as dg-docassembly, then needs nothing but a new base URL.
+
+```sh
+docker run -p 8080:8080 -v "$PWD/templates:/templates" -e TEMPLATES_DIR=/templates <image>
+curl -s localhost:8080/rs/render -F templateName=CV-PCS-CLM-ENG-Claim-Pack.docx -F accessKey=x -F outputName=Claim.pdf \
+  -F 'data={"claimant":"A"}' -F pdfTagged=true -o Claim.pdf
+```
+
+- The name is the file name directly inside the directory. A name with a path separator, `..` or an absolute path, a missing file, and a symlink that leads outside the directory are all the same 400: `Template Not found [name]`. Subdirectories are not searched.
+- A template sent inline (`templateBase64`, `templateFile`) wins over the name, which is then used only in messages.
+- `ref:` and `refLookup:` find an include in the directory when the request did not send it. An include sent with the request wins over a file of the same name.
+- Files are read on every request, so adding or replacing a template takes effect at once. Templates and includes from the directory count against the same zip size limits as those sent with the request.
+- Without `TEMPLATES_DIR`, render-by-name returns 400.
+
 ## Configuration
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `TEMPLATES_DIR` | unset | Directory of `.docx` templates that render requests may name by `templateName`, and that `ref:` falls back to. Unset: render-by-name is refused |
 | `SOFFICE_BIN` | `soffice` | LibreOffice binary |
 | `SOFFICE_PROFILE_DIR` | `<tmpdir>/lo-profile` | Parent of the per-conversion profile directories |
 | `SOFFICE_POOL_SIZE` | 2 | Concurrent conversions |

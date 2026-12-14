@@ -605,3 +605,34 @@ describe("what cannot be copied is refused, not copied wrongly", () => {
     expect(await failure(REF("constructor"), {})).toContain("Template Not found [constructor]");
   });
 });
+
+describe("an include the request did not send is found by the resolver", () => {
+  const stored = { "stored.docx": makeDocx(para("From the store")), "inc.docx": makeDocx(para("Stored")) };
+  const resolveInclude = (name: string): Buffer | undefined => (Object.hasOwn(stored, name) ? stored[name as keyof typeof stored] : undefined);
+
+  it("merges a template the resolver finds", async () => {
+    expect(await texts(REF("stored.docx"), {}, {}, { resolveInclude })).toEqual(["From the store"]);
+  });
+
+  it("finds a template named by refLookup", async () => {
+    expect(await texts(para("<<refLookup:which>>"), {}, { which: "stored.docx" }, { resolveInclude })).toEqual(["From the store"]);
+  });
+
+  it("prefers an include sent with the request", async () => {
+    expect(await texts(REF(), incl(makeDocx(para("Sent"))), {}, { resolveInclude })).toEqual(["Sent"]);
+  });
+
+  it("asks the resolver once for a name used twice", async () => {
+    const asked: string[] = [];
+    const counting = (name: string) => {
+      asked.push(name);
+      return resolveInclude(name);
+    };
+    expect(await texts(REF("stored.docx") + REF("stored.docx"), {}, {}, { resolveInclude: counting })).toEqual(["From the store", "From the store"]);
+    expect(asked).toEqual(["stored.docx"]);
+  });
+
+  it("reports a name the resolver does not know as not found", async () => {
+    expect(await failure(REF("missing.docx"), {}, {})).toContain("Template Not found [missing.docx]");
+  });
+});

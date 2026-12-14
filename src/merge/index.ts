@@ -1,5 +1,6 @@
 import { DocxFormatError, renderDocx } from "./docx.ts";
 import { LimitError, type LimitName } from "./errors.ts";
+import type { IncludeResolver } from "./include.ts";
 import type { Limits } from "./limits.ts";
 
 export class MergeError extends Error {
@@ -20,6 +21,8 @@ export interface MergeOptions {
   limits?: Partial<Limits>;
   /** Templates a `ref:` or `refLookup:` may name, by name. */
   includes?: Record<string, Buffer>;
+  /** Finds a template that a tag names and `includes` does not hold. */
+  resolveInclude?: IncludeResolver;
 }
 
 export async function mergeDocx(template: Buffer, data: unknown, options: MergeOptions): Promise<Buffer> {

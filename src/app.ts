@@ -3,6 +3,7 @@ import busboy from "busboy";
 import { ConversionError, ConversionInputError } from "./convert.ts";
 import { MergeError, type MergeOptions } from "./merge/index.ts";
 import { noTelemetry, type Telemetry } from "./telemetry.ts";
+import type { TemplateStore } from "./templates.ts";
 
 export const MAX_BODY_BYTES = 50 * 1024 * 1024;
 
@@ -76,6 +77,8 @@ export interface Dependencies {
   maxBodyBytes?: number;
   /** The text served at GET /openapi.yaml; the route answers 404 without it. */
   openapi?: string;
+  /** Where a request that names a template, and a `ref:` tag that names an include the request did not send, find it. Render-by-name is refused without it. */
+  templates?: TemplateStore;
   telemetry?: Telemetry;
 }
 
@@ -235,7 +238,8 @@ const decodeBase64 = (value: string, label: string): Buffer => {
   return Buffer.from(encoded, "base64");
 };
 
-const MISSING_TEMPLATE = "Templates must be sent inline (templateBase64 or templateFile); render-by-name is not supported by dtsse-doc-render";
+const MISSING_TEMPLATE =
+  "Templates must be sent inline (templateBase64 or templateFile); render-by-name is not supported by dtsse-doc-render unless TEMPLATES_DIR is set";
 
 const hasInlineTemplate = ({ params, files }: ParsedRequest): boolean =>
   Boolean(files.templateFile) || (params.templateBase64 !== undefined && params.templateBase64 !== "");
@@ -247,8 +251,19 @@ const zipOf = (content: Buffer, name: string): Buffer => {
   return content;
 };
 
-const templateOf = ({ params, files }: ParsedRequest): Buffer => {
-  const name = typeof params.templateName === "string" && params.templateName !== "" ? params.templateName : "the inline template";
+const requestedName = ({ params }: ParsedRequest): string | undefined =>
+  typeof params.templateName === "string" && params.templateName !== "" ? params.templateName : undefined;
+
+const templateOf = (parsed: ParsedRequest, store: TemplateStore | undefined): Buffer => {
+  const { params, files } = parsed;
+  const name = requestedName(parsed) ?? "the inline template";
+  if (!hasInlineTemplate(parsed)) {
+    const stored = store?.read(name);
+    if (!stored) {
+      throw new HttpError(400, `Template Not found [${name}]`, `Template Not found [${name}]. It is not in the template directory.`);
+    }
+    return zipOf(stored, name);
+  }
   let content: Buffer;
   if (files.templateFile) {
     content = files.templateFile.content;
@@ -325,7 +340,7 @@ const contentDisposition = (name: string): string => {
 const CLIENT_CLOSED_REQUEST = 499;
 
 export const createHandler = (deps: Dependencies) => {
-  const { merge, convert, convertTo, ready, openapi } = deps;
+  const { merge, convert, convertTo, ready, openapi, templates } = deps;
   const telemetry = deps.telemetry ?? noTelemetry;
   const timed = async <T>(metric: string, format: string, work: () => Promise<T>): Promise<T> => {
     const started = performance.now();
@@ -340,13 +355,17 @@ export const createHandler = (deps: Dependencies) => {
     if (CONVERTED_FORMATS.includes(output.format) && !convertTo) {
       throw new HttpError(400, "Unsupported outputFormat", `${output.format} output is not supported by dtsse-doc-render; use pdf or docx`);
     }
-    if (!hasInlineTemplate(parsed)) {
+    if (!hasInlineTemplate(parsed) && !(templates && requestedName(parsed))) {
       throw new HttpError(400, MISSING_TEMPLATE, `${MISSING_TEMPLATE}. The request had no templateBase64 or templateFile.`);
     }
-    const template = templateOf(parsed);
+    const template = templateOf(parsed, templates);
     const data = dataOf(parsed);
     const started = performance.now();
-    const docx = await merge(template, data, { devMode: isTrue(parsed.params.devMode), includes: includesOf(parsed) });
+    const docx = await merge(template, data, {
+      devMode: isTrue(parsed.params.devMode),
+      includes: includesOf(parsed),
+      resolveInclude: templates && ((name) => templates.read(name))
+    });
     let bytes: Buffer;
     if (output.format === "docx") {
       bytes = docx;

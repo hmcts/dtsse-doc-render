@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import net from "node:net";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHandler, type Dependencies, ROUTES } from "./app.ts";
 import { ConversionError, ConversionInputError } from "./convert.ts";
 import { MergeError } from "./merge/index.ts";
@@ -671,5 +671,123 @@ describe("includes: templates a ref: or refLookup: may name, sent with the templ
     const { base, deps } = await start();
     await json(base, "/rs/render", { templateBase64: T, includes: { __proto__: ZIP.toString("base64"), constructor: ZIP.toString("base64") } });
     expect(Object.keys(included(deps))).toEqual(["constructor"]);
+  });
+});
+
+describe("render by name from a template directory", () => {
+  const stored = new Map<string, Buffer>([
+    ["CV-PCS-CLM-ENG-Claim-Pack.docx", Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from("STORED")])],
+    ["Included.docx", Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from("INCLUDED")])],
+    ["NotAZip.docx", Buffer.from("plain text")]
+  ]);
+  const templates = { read: vi.fn((name: string) => stored.get(name)) };
+  beforeEach(() => templates.read.mockClear());
+  const withStore = () => start({ templates });
+  const mergedWith = (deps: Dependencies) =>
+    (deps.merge as ReturnType<typeof vi.fn>).mock.calls[0] as [Buffer, unknown, { resolveInclude?: (name: string) => Buffer | undefined }];
+
+  it("renders the named template from JSON", async () => {
+    const { base } = await withStore();
+    const response = await json(base, "/rs/render", { templateName: "CV-PCS-CLM-ENG-Claim-Pack.docx", outputName: "out.docx", data: { a: 1 } });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('MERGED PK\u0003\u0004STORED {"a":1} dev=false');
+  });
+
+  it("renders what dg-docassembly sends: a multipart form with templateName, accessKey, outputName, data and pdfTagged", async () => {
+    const { base, deps } = await withStore();
+    const response = await fetch(`${base}/rs/render`, {
+      method: "POST",
+      body: form({
+        templateName: "CV-PCS-CLM-ENG-Claim-Pack.docx",
+        accessKey: "secret",
+        outputName: "Claim.pdf",
+        data: JSON.stringify({ claimant: "A" }),
+        pdfTagged: "true"
+      })
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/pdf");
+    expect(response.headers.get("content-disposition")).toContain('filename="Claim.pdf"');
+    expect(mergedWith(deps)[0].toString()).toContain("STORED");
+    expect(mergedWith(deps)[1]).toEqual({ claimant: "A" });
+  });
+
+  it("prefers an inline template to the named one", async () => {
+    const { base, deps } = await withStore();
+    const response = await json(base, "/rs/render", { templateName: "CV-PCS-CLM-ENG-Claim-Pack.docx", templateBase64: T, outputName: "out.docx" });
+    expect(response.status).toBe(200);
+    expect(mergedWith(deps)[0].toString()).toContain("TEMPLATE");
+    expect(templates.read).not.toHaveBeenCalled();
+  });
+
+  it("prefers an uploaded templateFile to the named one", async () => {
+    const { base, deps } = await withStore();
+    const response = await fetch(`${base}/rs/render`, {
+      method: "POST",
+      body: form(
+        { templateName: "CV-PCS-CLM-ENG-Claim-Pack.docx", outputName: "out.docx" },
+        { field: "templateFile", name: "T.docx", content: "PK\u0003\u0004UPLOADED" }
+      )
+    });
+    expect(response.status).toBe(200);
+    expect(mergedWith(deps)[0].toString()).toContain("UPLOADED");
+  });
+
+  it("returns 400 with Docmosis's wording for a template that is not in the directory", async () => {
+    const { base, deps } = await withStore();
+    const response = await json(base, "/rs/render", { templateName: "Missing.docx", outputName: "out.docx" });
+    expect(response.status).toBe(400);
+    expect(await read(response)).toMatchObject({ succeeded: false, shortMsg: "Template Not found [Missing.docx]" });
+    expect(deps.merge).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 for a stored file that is not a zip", async () => {
+    const { base } = await withStore();
+    const response = await json(base, "/rs/render", { templateName: "NotAZip.docx", outputName: "out.docx" });
+    expect(response.status).toBe(400);
+    expect((await read(response)).shortMsg).toBe("Invalid template");
+  });
+
+  it.each(["../Secret.docx", "/etc/passwd", "a/b.docx"])("asks the store for %s as given and reports it not found", async (name) => {
+    const { base } = await withStore();
+    const response = await json(base, "/rs/render", { templateName: name, outputName: "out.docx" });
+    expect(response.status).toBe(400);
+    expect((await read(response)).shortMsg).toBe(`Template Not found [${name}]`);
+    expect(templates.read).toHaveBeenCalledWith(name);
+  });
+
+  it("still asks for a name when the store is set but the request names nothing", async () => {
+    const { base } = await withStore();
+    const response = await json(base, "/rs/render", { outputName: "out.docx" });
+    expect(response.status).toBe(400);
+    expect((await read(response)).shortMsg).toContain("templateBase64 or templateFile");
+  });
+
+  it("refuses render-by-name without a store, naming TEMPLATES_DIR", async () => {
+    const { base } = await start();
+    const response = await json(base, "/rs/render", { templateName: "CV-PCS-CLM-ENG-Claim-Pack.docx", outputName: "out.docx" });
+    expect(response.status).toBe(400);
+    expect((await read(response)).shortMsg).toContain("TEMPLATES_DIR");
+  });
+
+  it("lets a ref: tag fall back to the directory for an include the request did not send", async () => {
+    const { base, deps } = await withStore();
+    await json(base, "/rs/render", { templateBase64: T, outputName: "out.docx" });
+    const { resolveInclude } = mergedWith(deps)[2];
+    expect(resolveInclude?.("Included.docx")?.toString()).toContain("INCLUDED");
+    expect(resolveInclude?.("Nope.docx")).toBeUndefined();
+  });
+
+  it("gives includes sent with the request priority over the directory", async () => {
+    const { base, deps } = await withStore();
+    await json(base, "/rs/render", { templateBase64: T, outputName: "out.docx", includes: { "Included.docx": ZIP.toString("base64") } });
+    const [, , options] = mergedWith(deps) as [Buffer, unknown, { includes: Record<string, Buffer> }];
+    expect(options.includes["Included.docx"]?.toString()).toContain("TEMPLATE");
+  });
+
+  it("passes no resolver when there is no store", async () => {
+    const { base, deps } = await start();
+    await json(base, "/rs/render", { templateBase64: T, outputName: "out.docx" });
+    expect(mergedWith(deps)[2].resolveInclude).toBeUndefined();
   });
 });
