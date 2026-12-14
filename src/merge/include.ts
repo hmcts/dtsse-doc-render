@@ -235,6 +235,11 @@ export class IncludeHost {
     this.originalContentTypes = this.contentTypes;
   }
 
+  /** Whether the request sent this include, as opposed to the resolver finding it. */
+  sends(name: string): boolean {
+    return Object.hasOwn(this.includes, name);
+  }
+
   has(name: string): boolean {
     return this.bytes(name) !== undefined;
   }

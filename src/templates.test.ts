@@ -38,15 +38,43 @@ describe("directoryTemplateStore", () => {
     }
   });
 
-  it("throws, naming the template and the code, for a failure other than a missing file", () => {
+  it("finds nothing for a link that loops back on itself", () => {
     symlinkSync("Spin.docx", path.join(dir, "Spin.docx"));
-    expect(() => directoryTemplateStore(dir).read("Spin.docx")).toThrow("Template [Spin.docx] could not be read: ELOOP");
+    expect(directoryTemplateStore(dir).read("Spin.docx")).toBeUndefined();
+  });
+
+  it("finds nothing for a name too long for the file system", () => {
+    expect(directoryTemplateStore(dir).read(`${"a".repeat(300)}.docx`)).toBeUndefined();
+  });
+
+  it("serves a Kubernetes ConfigMap volume: name -> ..data/name -> ..<timestamp>/name", () => {
+    const volume = path.join(root, "volume");
+    const stamp = path.join(volume, "..2026_12_14_10_00_00.1");
+    mkdirSync(stamp, { recursive: true });
+    writeFileSync(path.join(stamp, "Mapped.docx"), "mapped");
+    symlinkSync("..2026_12_14_10_00_00.1", path.join(volume, "..data"));
+    symlinkSync("..data/Mapped.docx", path.join(volume, "Mapped.docx"));
+    const store = directoryTemplateStore(volume);
+    expect(store.read("Mapped.docx")?.toString()).toBe("mapped");
+    expect(store.read("..data")).toBeUndefined();
+  });
+
+  it("serves a bare name that is a link into a subdirectory", () => {
+    symlinkSync("nested/Inner.docx", path.join(dir, "ViaNested.docx"));
+    expect(directoryTemplateStore(dir).read("ViaNested.docx")?.toString()).toBe("inner");
+  });
+
+  it("finds nothing for a link to the directory itself", () => {
+    symlinkSync(".", path.join(dir, "Self"));
+    expect(directoryTemplateStore(dir).read("Self")).toBeUndefined();
   });
 
   it.skipIf(process.getuid?.() === 0)("throws for a file it cannot read", () => {
     const locked = path.join(dir, "Locked.docx");
     writeFileSync(locked, "x", { mode: 0o000 });
-    expect(() => directoryTemplateStore(dir).read("Locked.docx")).toThrow("Template [Locked.docx] could not be read: EACCES");
+    expect(() => directoryTemplateStore(dir).read("Locked.docx")).toThrow(
+      expect.objectContaining({ name: "TemplateReadError", message: "Template [Locked.docx] could not be read: EACCES" })
+    );
   });
 
   it("reads a file directly inside the directory", () => {

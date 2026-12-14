@@ -282,10 +282,7 @@ const templateOf = (parsed: ParsedRequest, store: TemplateStore | undefined): { 
     }
     content = decodeBase64(params.templateBase64, name);
   }
-  if (!content.subarray(0, ZIP_MAGIC.length).equals(ZIP_MAGIC)) {
-    throw new HttpError(400, "Invalid template", `${name} is not a .docx: the template bytes are not a zip archive`);
-  }
-  return { content };
+  return { content: zipOf(content, name) };
 };
 
 const MAX_INCLUDES = 100;

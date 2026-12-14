@@ -1,4 +1,5 @@
 import { strFromU8, strToU8, type Zippable, zipSync } from "fflate";
+import { TemplateReadError } from "../templates.ts";
 import { LimitError } from "./errors.ts";
 import { Scope } from "./expr.ts";
 import { ImageMerger } from "./images.ts";
@@ -51,7 +52,7 @@ export function renderDocx(template: Buffer, data: unknown, options: RenderOptio
       rendered.set(name, strToU8(renderPart(strFromU8(entries[name]!), name, scope, options.devMode, messages, counter, budget, host, images)));
     }
   } catch (e) {
-    if (e instanceof LimitError) {
+    if (e instanceof LimitError || e instanceof TemplateReadError) {
       throw e;
     }
     throw new DocxFormatError(`${e instanceof Error ? e.message : String(e)}`);

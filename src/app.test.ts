@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHandler, type Dependencies, ROUTES } from "./app.ts";
 import { ConversionError, ConversionInputError } from "./convert.ts";
 import { MergeError } from "./merge/index.ts";
+import { TemplateReadError } from "./templates.ts";
 
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
@@ -768,7 +769,7 @@ describe("render by name from a template directory", () => {
   it("returns 500 naming the template and the code when the store cannot read it", async () => {
     const failing = {
       read: vi.fn(() => {
-        throw new Error("Template [CV.docx] could not be read: EACCES");
+        throw new TemplateReadError("CV.docx", Object.assign(new Error("denied"), { code: "EACCES" }));
       })
     };
     const { base, deps } = await start({ templates: failing });

@@ -1,6 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { cell, entryNames, header, makeDocx, para, paragraphs, partXml, row, run, table } from "../../test/helpers/docx.ts";
+import { TemplateReadError } from "../templates.ts";
 import { type MergeError, type MergeOptions, mergeDocx } from "./index.ts";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -657,6 +658,18 @@ describe("an include the request did not send is found by the resolver", () => {
     const resolver = (name: string) => stock[name as keyof typeof stock];
     const message = await failure(para("<<ref:B.docx>>"), {}, {}, { resolveInclude: resolver, templateName: "A.docx" });
     expect(message).toContain("Template Circular Reference: template [B.docx] is calling [A.docx]");
+  });
+
+  it("does not treat the root name as circular when the request sent an include of that name", async () => {
+    const sent = { "A.docx": makeDocx(para("Sent A")) };
+    expect(await texts(REF("A.docx"), sent, {}, { resolveInclude: () => undefined, templateName: "A.docx" })).toEqual(["Sent A"]);
+  });
+
+  it.each([false, true])("lets a read failure of an include through, whatever devMode is (%s)", async (devMode) => {
+    const unreadable = (name: string): Buffer => {
+      throw new TemplateReadError(name, Object.assign(new Error("denied"), { code: "EACCES" }));
+    };
+    await expect(merge(REF("locked.docx"), {}, {}, { resolveInclude: unreadable, devMode })).rejects.toBeInstanceOf(TemplateReadError);
   });
 
   it("does not treat a name as circular when no template name was given", async () => {
