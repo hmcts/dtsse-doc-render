@@ -2,7 +2,10 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { directoryTemplateStore } from "./templates.ts";
+import { directoryTemplateStore, TemplateReadError } from "./templates.ts";
+
+/** A file the store accepts as a .docx: the zip signature, then a label the tests read back. */
+const docx = (label: string): Buffer => Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from(label)]);
 
 let root: string;
 let dir: string;
@@ -11,10 +14,10 @@ beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), "templates-"));
   dir = path.join(root, "templates");
   mkdirSync(dir);
-  writeFileSync(path.join(dir, "Claim.docx"), "claim");
-  writeFileSync(path.join(root, "Secret.docx"), "secret");
+  writeFileSync(path.join(dir, "Claim.docx"), docx("claim"));
+  writeFileSync(path.join(root, "Secret.docx"), docx("secret"));
   mkdirSync(path.join(dir, "nested"));
-  writeFileSync(path.join(dir, "nested", "Inner.docx"), "inner");
+  writeFileSync(path.join(dir, "nested", "Inner.docx"), docx("inner"));
   symlinkSync(path.join(root, "Secret.docx"), path.join(dir, "Escape.docx"));
   symlinkSync(path.join(root, "templates"), path.join(dir, "Loop"));
   symlinkSync(path.join(dir, "Claim.docx"), path.join(dir, "Alias.docx"));
@@ -51,17 +54,17 @@ describe("directoryTemplateStore", () => {
     const volume = path.join(root, "volume");
     const stamp = path.join(volume, "..2026_12_14_10_00_00.1");
     mkdirSync(stamp, { recursive: true });
-    writeFileSync(path.join(stamp, "Mapped.docx"), "mapped");
+    writeFileSync(path.join(stamp, "Mapped.docx"), docx("mapped"));
     symlinkSync("..2026_12_14_10_00_00.1", path.join(volume, "..data"));
     symlinkSync("..data/Mapped.docx", path.join(volume, "Mapped.docx"));
     const store = directoryTemplateStore(volume);
-    expect(store.read("Mapped.docx")?.toString()).toBe("mapped");
+    expect(store.read("Mapped.docx")?.subarray(4).toString()).toBe("mapped");
     expect(store.read("..data")).toBeUndefined();
   });
 
   it("serves a bare name that is a link into a subdirectory", () => {
     symlinkSync("nested/Inner.docx", path.join(dir, "ViaNested.docx"));
-    expect(directoryTemplateStore(dir).read("ViaNested.docx")?.toString()).toBe("inner");
+    expect(directoryTemplateStore(dir).read("ViaNested.docx")?.subarray(4).toString()).toBe("inner");
   });
 
   it("finds nothing for a link to the directory itself", () => {
@@ -78,20 +81,20 @@ describe("directoryTemplateStore", () => {
   });
 
   it("reads a file directly inside the directory", () => {
-    expect(directoryTemplateStore(dir).read("Claim.docx")?.toString()).toBe("claim");
+    expect(directoryTemplateStore(dir).read("Claim.docx")?.subarray(4).toString()).toBe("claim");
   });
 
   it("reads the directory on every call, so a change takes effect at once", () => {
     const store = directoryTemplateStore(dir);
     expect(store.read("New.docx")).toBeUndefined();
-    writeFileSync(path.join(dir, "New.docx"), "new");
-    expect(store.read("New.docx")?.toString()).toBe("new");
-    writeFileSync(path.join(dir, "New.docx"), "newer");
-    expect(store.read("New.docx")?.toString()).toBe("newer");
+    writeFileSync(path.join(dir, "New.docx"), docx("new"));
+    expect(store.read("New.docx")?.subarray(4).toString()).toBe("new");
+    writeFileSync(path.join(dir, "New.docx"), docx("newer"));
+    expect(store.read("New.docx")?.subarray(4).toString()).toBe("newer");
   });
 
   it("follows a symlink that stays inside the directory", () => {
-    expect(directoryTemplateStore(dir).read("Alias.docx")?.toString()).toBe("claim");
+    expect(directoryTemplateStore(dir).read("Alias.docx")?.subarray(4).toString()).toBe("claim");
   });
 
   it("finds nothing for a missing name", () => {
@@ -133,5 +136,22 @@ describe("directoryTemplateStore", () => {
 
   it("finds nothing for a directory", () => {
     expect(directoryTemplateStore(dir).read("nested")).toBeUndefined();
+  });
+});
+
+describe("directoryTemplateStore names and contents", () => {
+  it("finds only .docx names, so other files kept in the directory can't be named", () => {
+    writeFileSync(path.join(dir, "client-secret"), docx("secret"));
+    writeFileSync(path.join(dir, "notes.txt"), docx("notes"));
+    const store = directoryTemplateStore(dir);
+    expect(store.read("client-secret")).toBeUndefined();
+    expect(store.read("notes.txt")).toBeUndefined();
+    expect(store.read("CLAIM.DOCX")).toBeUndefined();
+  });
+
+  it("raises a stored file that is not a zip as a TemplateReadError", () => {
+    writeFileSync(path.join(dir, "Legacy.docx"), "not a zip");
+    expect(() => directoryTemplateStore(dir).read("Legacy.docx")).toThrow(TemplateReadError);
+    expect(() => directoryTemplateStore(dir).read("Legacy.docx")).toThrow("Template [Legacy.docx] could not be read: not a .docx");
   });
 });

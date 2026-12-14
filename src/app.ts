@@ -77,7 +77,7 @@ export interface Dependencies {
   maxBodyBytes?: number;
   /** The text served at GET /openapi.yaml; the route answers 404 without it. */
   openapi?: string;
-  /** Where a request that names a template, and a `ref:` tag that names an include the request did not send, find it. Render-by-name is refused without it. */
+  /** The templates a request may name in templateName, also searched for `ref:` includes the request did not send. Without it, render-by-name is refused. */
   templates?: TemplateStore;
   telemetry?: Telemetry;
 }

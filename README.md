@@ -87,13 +87,13 @@ curl -s localhost:8080/rs/render -F templateName=CV-PCS-CLM-ENG-Claim-Pack.docx 
   -F 'data={"claimant":"A"}' -F pdfTagged=true -o Claim.pdf
 ```
 
-- The name is a file name, not a path: one with a path separator, `..` or an absolute path, a missing file, a name too long for the file system, a link that loops, and a symlink that leads outside the directory are all the same 400: `Template Not found [name]`. Subdirectories are not searched by name, but a file may be a symlink into one, so a Kubernetes ConfigMap or Secret volume mounted as `TEMPLATES_DIR` works.
+- The name is a `.docx` file name, not a path, so a name taken from request data by `refLookup:` can't open other files in the directory. A name that doesn't end in `.docx`, one with a path separator, `..` or an absolute path, a missing file, a name too long for the file system, a link that loops, and a symlink that leads outside the directory are all the same 400: `Template Not found [name]`. Subdirectories are not searched by name, but a file may be a symlink into one, so a Kubernetes ConfigMap or Secret volume mounted as `TEMPLATES_DIR` works.
 - A template sent inline (`templateBase64`, `templateFile`) wins over the name, which is then used only in messages.
 - `ref:` and `refLookup:` find an include in the directory when the request did not send it. An include sent with the request wins over a file of the same name.
 - Files are read on every request, so adding or replacing a template takes effect at once. Templates and includes from the directory count against the same zip size limits as those sent with the request.
 - A request with neither an inline template nor a `templateName` returns 400.
 - A template that calls itself fails as Docmosis does, `Template Circular Reference: template [A.docx] is calling [A.docx]`, before it is merged once.
-- If `TEMPLATES_DIR` is missing, is not a directory or cannot be read, the service logs the path and exits at startup. A file that exists but cannot be read (a permission or I/O error) returns 500, for an include as well as the template, naming the template and the error code; only a file that is not there is `Template Not found`.
+- If `TEMPLATES_DIR` is missing, is not a directory or cannot be read, the service logs the path and exits at startup. A file that exists but cannot be read (a permission or I/O error) returns 500, for an include as well as the template, naming the template and the error code, and so does a `.docx` that is not a zip; only a file that is not there is `Template Not found`.
 - Without `TEMPLATES_DIR`, render-by-name returns 400.
 
 ## Configuration
